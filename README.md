@@ -34,6 +34,8 @@ python main.py
 
 `experiment_service.py` 会在运行时接管 `input()` 和 `print()`，因此实验函数可以保持简单的函数式写法，不需要直接依赖 Tkinter。
 
+内置 `custom_plot()` 可用于快速自定义绘图：选择平滑曲线或普通线性关系，设置 x/y 轴名称与刻度间距，按实验点个数录入 x/y 数据，最后输入图表标题即可生成 PDF。
+
 ## AI 审计配置
 
 AI 审计默认可关闭。需要启用时配置：

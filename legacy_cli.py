@@ -10,6 +10,7 @@ EXPERIMENT_KEY_BY_MENU = {
     "2": "R",
     "3": "voice_v",
     "4": "boer_test",
+    "5": "custom_plot",
 }
 
 STATUS_LABELS = {
@@ -74,6 +75,7 @@ def directory():
     _safe_print("2、双臂电桥测金属电阻")
     _safe_print("3、示波器的使用,声速测定")
     _safe_print("4、波尔共振仪受迫振动")
+    _safe_print("5、自定义绘图")
     _safe_print("=" * 30)
 
 
@@ -87,14 +89,14 @@ def get_valid_grade():
 
 
 def get_valid_experiment_num():
-    """校验实验号，1~4的纯数字"""
+    """校验实验号，1~5的纯数字"""
     while True:
-        num_str = input("请输入实验号码（1~4的纯数字）：").strip()
+        num_str = input("请输入实验号码（1~5的纯数字）：").strip()
         if num_str.isdigit():
             num = int(num_str)
-            if 1 <= num <= 4:
+            if 1 <= num <= 5:
                 return num_str
-        _safe_print("输入错误！实验号码必须是1~4之间的纯数字，请重新输入。")
+        _safe_print("输入错误！实验号码必须是1~5之间的纯数字，请重新输入。")
 
 
 def main():

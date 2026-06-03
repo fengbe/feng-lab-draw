@@ -14,6 +14,7 @@ Use this skill to extend the FitMasterApp laboratory GUI framework.
 - Save plots with `_save_current_figure("图名.pdf")`, then call `_show_current_figure()`.
 - Let `experiment_service.py` bridge function execution into GUI dialogs, logs, workspaces, and output directories.
 - Let `main.py` remain the Tkinter shell unless the user explicitly asks to redesign the GUI.
+- Use `custom_plot()` as the built-in generic plotting example for smooth curves and simple linear relationships.
 
 ## Add An Experiment
 

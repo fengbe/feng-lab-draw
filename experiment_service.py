@@ -17,6 +17,7 @@ EXPERIMENT_LABELS = {
     "R": "双臂电桥测金属电阻",
     "voice_v": "示波器的使用 / 声速测定",
     "boer_test": "波尔共振仪受迫振动",
+    "custom_plot": "自定义绘图",
 }
 
 EXCLUDED_FUNCTIONS = {
