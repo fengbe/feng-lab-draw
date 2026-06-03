@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from experiment_service import (
@@ -162,6 +162,7 @@ class FitMasterApp(tk.Tk):
         self.ai_enabled_var = tk.BooleanVar(
             value=bool(os.getenv("APK_API_KEY") and os.getenv("FITMASTER_AI_MODEL"))
         )
+        self.ai_status_var = tk.StringVar()
         self.status_var = tk.StringVar(value="就绪")
         self.is_running = False
         self.last_result: dict | None = None
@@ -176,6 +177,7 @@ class FitMasterApp(tk.Tk):
 
         self._configure_window()
         self._build_layout()
+        self._update_ai_toggle_label()
         self._prepare_session_workspace()
         self._append_startup_note()
         self._refresh_actions()
@@ -297,11 +299,13 @@ class FitMasterApp(tk.Tk):
         )
         self.experiment_box.grid(row=0, column=3, sticky="ew", padx=(10, 0))
 
-        ttk.Checkbutton(
+        self.ai_toggle_button = ttk.Checkbutton(
             card,
-            text="启用 AI 审计",
+            textvariable=self.ai_status_var,
             variable=self.ai_enabled_var,
-        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
+            command=self._update_ai_toggle_label,
+        )
+        self.ai_toggle_button.grid(row=1, column=0, sticky="w", pady=(12, 0))
 
         ttk.Label(
             card,
@@ -371,6 +375,12 @@ class FitMasterApp(tk.Tk):
         self.experiment_box.configure(values=labels)
         self.selected_experiment_var.set(labels[0] if labels else "")
         self._refresh_actions()
+
+    def _update_ai_toggle_label(self) -> None:
+        if self.ai_enabled_var.get():
+            self.ai_status_var.set("AI 审计：开启（点击关闭）")
+        else:
+            self.ai_status_var.set("AI 审计：关闭（点击开启）")
 
     def _build_log_panel(self, parent: ttk.Frame) -> None:
         card = ttk.LabelFrame(parent, text="运行日志", padding=14)
@@ -627,14 +637,56 @@ class FitMasterApp(tk.Tk):
             self._refresh_actions()
 
     def _request_input(self, prompt: str) -> str | None:
-        answer = simpledialog.askstring(
-            APP_TITLE,
-            prompt or "请输入实验数据：",
-            parent=self,
-        )
+        answer = self._ask_experiment_value(prompt or "请输入实验数据：")
         if answer is not None:
             self._append_log(f"{answer}\n")
         return answer
+
+    def _ask_experiment_value(self, prompt: str) -> str | None:
+        dialog = tk.Toplevel(self)
+        dialog.title(APP_TITLE)
+        dialog.transient(self)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+
+        result: dict[str, str | None] = {"value": None}
+        frame = ttk.Frame(dialog, padding=16)
+        frame.grid(row=0, column=0, sticky="nsew")
+        frame.columnconfigure(0, weight=1)
+
+        ttk.Label(
+            frame,
+            text=prompt,
+            justify="left",
+            wraplength=420,
+        ).grid(row=0, column=0, columnspan=2, sticky="w")
+
+        value_var = tk.StringVar()
+        entry = ttk.Entry(frame, textvariable=value_var, width=46)
+        entry.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 12))
+
+        def submit(_event: object | None = None) -> None:
+            result["value"] = value_var.get()
+            dialog.destroy()
+
+        def cancel(_event: object | None = None) -> None:
+            result["value"] = None
+            dialog.destroy()
+
+        ttk.Button(frame, text="确定", command=submit).grid(row=2, column=0, sticky="e", padx=(0, 8))
+        ttk.Button(frame, text="取消", command=cancel).grid(row=2, column=1, sticky="w")
+
+        dialog.bind("<Return>", submit)
+        dialog.bind("<Escape>", cancel)
+        dialog.protocol("WM_DELETE_WINDOW", cancel)
+
+        dialog.update_idletasks()
+        x = self.winfo_rootx() + max((self.winfo_width() - dialog.winfo_width()) // 2, 0)
+        y = self.winfo_rooty() + max((self.winfo_height() - dialog.winfo_height()) // 2, 0)
+        dialog.geometry(f"+{x}+{y}")
+        dialog.after(10, lambda: (entry.focus_force(), entry.icursor("end")))
+        self.wait_window(dialog)
+        return result["value"]
 
     def _append_run_summary(self, result: dict) -> None:
         status_text = STATUS_LABELS.get(result["status"], result["status"])
