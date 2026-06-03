@@ -151,8 +151,13 @@ class FitMasterApp(tk.Tk):
         self.session = self._resolve_session()
         self.startup_workspace_note = ""
         self.experiments = discover_experiments()
-        self.experiment_by_label = {item["label"]: item for item in self.experiments}
-        default_label = self.experiments[0]["label"] if self.experiments else ""
+        self.experiment_by_label = {
+            item["display_label"]: item for item in self.experiments
+        }
+        self.category_values = self._get_category_values()
+        default_category = self.category_values[0] if self.category_values else ""
+        default_label = self._get_experiments_for_category(default_category)[0]["display_label"] if self.experiments else ""
+        self.selected_category_var = tk.StringVar(value=default_category)
         self.selected_experiment_var = tk.StringVar(value=default_label)
         self.ai_enabled_var = tk.BooleanVar(
             value=bool(os.getenv("APK_API_KEY") and os.getenv("FITMASTER_AI_MODEL"))
@@ -174,6 +179,22 @@ class FitMasterApp(tk.Tk):
         self._prepare_session_workspace()
         self._append_startup_note()
         self._refresh_actions()
+
+    def _get_category_values(self) -> list[str]:
+        values = []
+        for experiment in self.experiments:
+            category = experiment.get("category", "未分类实验")
+            if category not in values:
+                values.append(category)
+        return values
+
+    def _get_experiments_for_category(self, category: str) -> list[dict]:
+        if not category:
+            return self.experiments
+        return [
+            experiment for experiment in self.experiments
+            if experiment.get("category") == category
+        ]
 
     def _resolve_session(self) -> SessionContext:
         if self.extension_hooks.resolve_session is None:
@@ -252,31 +273,44 @@ class FitMasterApp(tk.Tk):
         card = ttk.LabelFrame(parent, text="运行控制", padding=14)
         card.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 14))
         card.columnconfigure(1, weight=1)
-        card.columnconfigure(3, weight=1)
+        card.columnconfigure(3, weight=2)
 
-        ttk.Label(card, text="实验项目").grid(row=0, column=0, sticky="w")
+        ttk.Label(card, text="实验大类").grid(row=0, column=0, sticky="w")
+        self.category_box = ttk.Combobox(
+            card,
+            textvariable=self.selected_category_var,
+            values=self.category_values,
+            state="readonly",
+        )
+        self.category_box.grid(row=0, column=1, sticky="ew", padx=(10, 20))
+        self.category_box.bind("<<ComboboxSelected>>", self._on_category_changed)
+
+        ttk.Label(card, text="实验项目").grid(row=0, column=2, sticky="w")
         self.experiment_box = ttk.Combobox(
             card,
             textvariable=self.selected_experiment_var,
-            values=[item["label"] for item in self.experiments],
+            values=[
+                item["display_label"]
+                for item in self._get_experiments_for_category(self.selected_category_var.get())
+            ],
             state="readonly",
         )
-        self.experiment_box.grid(row=0, column=1, sticky="ew", padx=(10, 20))
+        self.experiment_box.grid(row=0, column=3, sticky="ew", padx=(10, 0))
 
         ttk.Checkbutton(
             card,
             text="启用 AI 审计",
             variable=self.ai_enabled_var,
-        ).grid(row=0, column=2, sticky="w")
+        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
 
         ttk.Label(
             card,
             text="未配置 APK_API_KEY 或 FITMASTER_AI_MODEL 时会自动跳过 AI 审计。",
             style="Muted.TLabel",
-        ).grid(row=0, column=3, sticky="w")
+        ).grid(row=1, column=1, columnspan=3, sticky="w", pady=(12, 0))
 
         action_grid = ttk.Frame(card)
-        action_grid.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(12, 0))
+        action_grid.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(12, 0))
         for column in range(4):
             action_grid.columnconfigure(column, weight=1)
 
@@ -330,6 +364,13 @@ class FitMasterApp(tk.Tk):
             text="扩展接口",
             command=self._open_extension_entry,
         ).grid(row=1, column=3, sticky="ew", pady=(8, 0))
+
+    def _on_category_changed(self, _event: object | None = None) -> None:
+        experiments = self._get_experiments_for_category(self.selected_category_var.get())
+        labels = [item["display_label"] for item in experiments]
+        self.experiment_box.configure(values=labels)
+        self.selected_experiment_var.set(labels[0] if labels else "")
+        self._refresh_actions()
 
     def _build_log_panel(self, parent: ttk.Frame) -> None:
         card = ttk.LabelFrame(parent, text="运行日志", padding=14)
@@ -598,6 +639,9 @@ class FitMasterApp(tk.Tk):
     def _append_run_summary(self, result: dict) -> None:
         status_text = STATUS_LABELS.get(result["status"], result["status"])
         self._append_log("\n" + "-" * 60 + "\n")
+        self._append_log(f"实验分类：{result.get('experiment_category', '未分类实验')}\n")
+        if result.get("experiment_subcategory"):
+            self._append_log(f"实验子类：{result['experiment_subcategory']}\n")
         self._append_log(f"实验名称：{result['experiment_label']}\n")
         self._append_log(f"运行结果：{status_text}\n")
         if result.get("error_message"):

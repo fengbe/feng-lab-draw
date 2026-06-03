@@ -26,6 +26,14 @@ EXPERIMENT_LABELS = {
     "custom_plot": "自定义绘图",
 }
 
+EXPERIMENT_CATEGORIES = {
+    "K": ("大一下物理实验", ""),
+    "R": ("大一下物理实验", ""),
+    "voice_v": ("大一下物理实验", ""),
+    "boer_test": ("大一下物理实验", ""),
+    "custom_plot": ("自定义绘图", "普通线性图"),
+}
+
 EXCLUDED_FUNCTIONS = {
     "configure_runtime",
     "get_runtime_snapshot",
@@ -64,10 +72,16 @@ def discover_experiments():
                 continue
             if func.__module__ != experiment_module.__name__:
                 continue
+            category, subcategory = EXPERIMENT_CATEGORIES.get(name, ("未分类实验", ""))
+            label = EXPERIMENT_LABELS.get(name, name)
+            display_parts = [part for part in (category, subcategory, label) if part]
             experiments.append(
                 {
                     "key": name,
-                    "label": EXPERIMENT_LABELS.get(name, name),
+                    "label": label,
+                    "category": category,
+                    "subcategory": subcategory,
+                    "display_label": " / ".join(display_parts),
                     "callable": func,
                     "module": experiment_module,
                 }
@@ -77,7 +91,7 @@ def discover_experiments():
         preferred = list(EXPERIMENT_LABELS.keys())
         if item["key"] in preferred:
             return (0, preferred.index(item["key"]))
-        return (1, item["label"])
+        return (1, item["category"], item["subcategory"], item["label"])
 
     return sorted(experiments, key=sort_key)
 
@@ -175,6 +189,9 @@ def run_experiment(experiment_key, user_workspace, ai_enabled, input_provider, o
     return {
         "experiment_key": experiment_info["key"],
         "experiment_label": experiment_info["label"],
+        "experiment_category": experiment_info["category"],
+        "experiment_subcategory": experiment_info["subcategory"],
+        "experiment_display_label": experiment_info["display_label"],
         "status": status,
         "error_message": error_message,
         "input_log": input_log,
