@@ -1,0 +1,7 @@
+interface:
+  display_name: "Experiment GUI Builder"
+  short_description: "Extend lab experiment GUIs from def functions"
+  default_prompt: "Use $experiment-gui-builder to add a new laboratory experiment function to the FitMasterApp GUI."
+
+policy:
+  allow_implicit_invocation: true
