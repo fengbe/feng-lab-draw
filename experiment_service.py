@@ -9,7 +9,13 @@ from datetime import datetime
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 
-from 实验库 import 大一下物理实验 as experiment_module
+from 实验库 import 大一下物理实验, 通用绘图工具
+
+
+EXPERIMENT_MODULES = [
+    大一下物理实验,
+    通用绘图工具,
+]
 
 
 EXPERIMENT_LABELS = {
@@ -52,18 +58,20 @@ class CallbackTextStream(io.TextIOBase):
 
 def discover_experiments():
     experiments = []
-    for name, func in inspect.getmembers(experiment_module, inspect.isfunction):
-        if name.startswith("_") or name in EXCLUDED_FUNCTIONS:
-            continue
-        if func.__module__ != experiment_module.__name__:
-            continue
-        experiments.append(
-            {
-                "key": name,
-                "label": EXPERIMENT_LABELS.get(name, name),
-                "callable": func,
-            }
-        )
+    for experiment_module in EXPERIMENT_MODULES:
+        for name, func in inspect.getmembers(experiment_module, inspect.isfunction):
+            if name.startswith("_") or name in EXCLUDED_FUNCTIONS:
+                continue
+            if func.__module__ != experiment_module.__name__:
+                continue
+            experiments.append(
+                {
+                    "key": name,
+                    "label": EXPERIMENT_LABELS.get(name, name),
+                    "callable": func,
+                    "module": experiment_module,
+                }
+            )
 
     def sort_key(item):
         preferred = list(EXPERIMENT_LABELS.keys())
@@ -135,7 +143,9 @@ def run_experiment(experiment_key, user_workspace, ai_enabled, input_provider, o
         input_log.append({"prompt": prompt, "value": value})
         return value
 
-    experiment_module.configure_runtime(output_dir=output_dir, ai_enabled=ai_enabled)
+    experiment_module = experiment_info["module"]
+    if hasattr(experiment_module, "configure_runtime"):
+        experiment_module.configure_runtime(output_dir=output_dir, ai_enabled=ai_enabled)
     status = "success"
     error_message = None
 
@@ -155,7 +165,13 @@ def run_experiment(experiment_key, user_workspace, ai_enabled, input_provider, o
     finally:
         builtins.input = original_input
 
-    snapshot = experiment_module.get_runtime_snapshot()
+    if hasattr(experiment_module, "get_runtime_snapshot"):
+        snapshot = experiment_module.get_runtime_snapshot()
+    else:
+        snapshot = {
+            "last_ai_report": None,
+            "saved_paths": [],
+        }
     return {
         "experiment_key": experiment_info["key"],
         "experiment_label": experiment_info["label"],

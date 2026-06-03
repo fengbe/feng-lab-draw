@@ -9,16 +9,17 @@ Use this skill to extend the FitMasterApp laboratory GUI framework.
 
 ## Core Pattern
 
-- Keep experiment logic as plain Python functions in `实验库/大一下物理实验.py`.
+- Keep course experiment logic as plain Python functions in the matching course file such as `实验库/大一下物理实验.py`.
+- Keep generic utilities such as custom plotting in separate files such as `实验库/通用绘图工具.py`.
 - Collect data with `input()` and write progress with `print()`.
 - Save plots with `_save_current_figure("图名.pdf")`, then call `_show_current_figure()`.
 - Let `experiment_service.py` bridge function execution into GUI dialogs, logs, workspaces, and output directories.
 - Let `main.py` remain the Tkinter shell unless the user explicitly asks to redesign the GUI.
-- Use `custom_plot()` as the built-in generic plotting example for smooth curves and simple linear relationships.
+- Use `通用绘图工具.custom_plot()` as the built-in generic plotting example for smooth curves and simple linear relationships.
 
 ## Add An Experiment
 
-1. Open `实验库/大一下物理实验.py`.
+1. Open the matching library file. Use `实验库/大一下物理实验.py` for course experiments and a separate utility file for generic tools.
 2. Copy the nearest existing experiment function.
 3. Rename it to a concise Python identifier such as `newton_ring` or `thermal_expansion`.
 4. Keep validation close to each `input()` call and re-prompt on invalid values.
