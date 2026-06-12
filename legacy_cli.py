@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -21,6 +22,9 @@ STATUS_LABELS = {
     "cancelled": "已取消",
     "error": "运行失败",
 }
+WORKSPACES_DIR_NAME = "工作区"
+LEGACY_GUEST_WORKSPACE_NAME = "访客工作区"
+INVALID_WORKSPACE_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 def _safe_print(text):
@@ -48,15 +52,75 @@ def _request_input(_prompt=""):
 
 def _resolve_guest_workspace():
     base_dir = Path(__file__).resolve().parent
-    workspace = base_dir / "访客工作区"
+    workspace = base_dir / LEGACY_GUEST_WORKSPACE_NAME
     workspace.mkdir(parents=True, exist_ok=True)
     return workspace
+
+
+def _sanitize_workspace_name(name):
+    cleaned = INVALID_WORKSPACE_CHARS.sub("_", name.strip())
+    cleaned = cleaned.strip(" .")
+    return cleaned or "Guest"
+
+
+def _list_workspaces(base_dir):
+    choices = []
+    workspace_root = base_dir / WORKSPACES_DIR_NAME
+    if workspace_root.exists():
+        for entry in sorted(workspace_root.iterdir(), key=lambda item: item.name.lower()):
+            if entry.is_dir():
+                choices.append((entry.name, entry))
+
+    legacy_workspace = base_dir / LEGACY_GUEST_WORKSPACE_NAME
+    if legacy_workspace.exists():
+        choices.append(("Guest（旧访客工作区）", legacy_workspace))
+    return choices
+
+
+def _select_workspace():
+    base_dir = Path(__file__).resolve().parent
+    choices = _list_workspaces(base_dir)
+    _safe_print("=" * 30)
+    _safe_print("工作区选择")
+    _safe_print("=" * 30)
+    for index, (label, path) in enumerate(choices, start=1):
+        _safe_print(f"{index}、继续使用 {label} -> {path}")
+    create_index = len(choices) + 1
+    guest_index = len(choices) + 2
+    _safe_print(f"{create_index}、创建新命名工作区")
+    _safe_print(f"{guest_index}、使用访客工作区")
+
+    while True:
+        choice = input(f"请选择工作区（1~{guest_index}）：").strip()
+        if not choice.isdigit():
+            _safe_print("输入错误，请输入数字。")
+            continue
+        choice_num = int(choice)
+        if 1 <= choice_num <= len(choices):
+            workspace = choices[choice_num - 1][1]
+            workspace.mkdir(parents=True, exist_ok=True)
+            return workspace
+        if choice_num == create_index:
+            name = input("请输入新工作区名称：").strip()
+            if not name:
+                _safe_print("工作区名称不能为空。")
+                continue
+            workspace = base_dir / WORKSPACES_DIR_NAME / _sanitize_workspace_name(name)
+            workspace.mkdir(parents=True, exist_ok=True)
+            return workspace
+        if choice_num == guest_index:
+            return _resolve_guest_workspace()
+        _safe_print(f"输入错误，请输入1~{guest_index}之间的数字。")
 
 
 def _prepare_guest_workspace(workspace):
     existing_records = count_workspace_records(str(workspace))
     if existing_records <= 0:
         _safe_print("未检测到历史访客记录，本次将从空白工作区开始。")
+        return
+
+    if workspace.name != LEGACY_GUEST_WORKSPACE_NAME:
+        _safe_print(f"已进入工作区 {workspace.name}，检测到 {existing_records} 份历史记录，可继续追加新结果。")
         return
 
     choice = input(
@@ -119,7 +183,7 @@ def get_valid_experiment_num(max_num):
 
 
 def main():
-    workspace = _resolve_guest_workspace()
+    workspace = _select_workspace()
     _prepare_guest_workspace(workspace)
     ai_enabled = bool(os.getenv("APK_API_KEY") and os.getenv("FITMASTER_AI_MODEL"))
     _safe_print(f"当前工作区：{workspace}")

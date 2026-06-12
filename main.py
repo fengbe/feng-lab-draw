@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import webbrowser
 from collections.abc import Callable
@@ -37,7 +38,7 @@ DELIVERY_NOTES = (
     "当前版本已跑通访客模式最小链路：\n"
     "1. 自动发现实验函数并直接运行。\n"
     "2. 通过统一桥接接管 input/print。\n"
-    "3. 结果写入访客工作区，可直接打开输出目录。\n"
+    "3. 结果写入所选工作区，可直接打开输出目录。\n"
     "4. 已预留会话解析、运行前后钩子和扩展入口。"
 )
 STATUS_LABELS = {
@@ -45,6 +46,9 @@ STATUS_LABELS = {
     "cancelled": "已取消",
     "error": "运行失败",
 }
+WORKSPACES_DIR_NAME = "工作区"
+LEGACY_GUEST_WORKSPACE_NAME = "访客工作区"
+INVALID_WORKSPACE_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 SessionResolver = Callable[[Path], "SessionContext"]
 RunHook = Callable[["SessionContext", dict], None]
@@ -127,9 +131,36 @@ def prepare_tk_runtime() -> None:
 
 
 def build_guest_session(base_dir: Path) -> SessionContext:
-    workspace = base_dir / "访客工作区"
+    workspace = base_dir / LEGACY_GUEST_WORKSPACE_NAME
     workspace.mkdir(parents=True, exist_ok=True)
     return SessionContext(display_name="Guest", workspace=workspace)
+
+
+def sanitize_workspace_name(name: str) -> str:
+    cleaned = INVALID_WORKSPACE_CHARS.sub("_", name.strip())
+    cleaned = cleaned.strip(" .")
+    return cleaned or "Guest"
+
+
+def get_named_workspaces(base_dir: Path) -> list[tuple[str, Path]]:
+    choices: list[tuple[str, Path]] = []
+    workspace_root = base_dir / WORKSPACES_DIR_NAME
+    if workspace_root.exists():
+        for entry in sorted(workspace_root.iterdir(), key=lambda item: item.name.lower()):
+            if entry.is_dir():
+                choices.append((entry.name, entry))
+
+    legacy_workspace = base_dir / LEGACY_GUEST_WORKSPACE_NAME
+    if legacy_workspace.exists():
+        choices.append(("Guest（旧访客工作区）", legacy_workspace))
+    return choices
+
+
+def build_named_session(base_dir: Path, display_name: str) -> SessionContext:
+    safe_name = sanitize_workspace_name(display_name)
+    workspace = base_dir / WORKSPACES_DIR_NAME / safe_name
+    workspace.mkdir(parents=True, exist_ok=True)
+    return SessionContext(display_name=safe_name, workspace=workspace)
 
 
 def open_path(target: Path) -> None:
@@ -200,8 +231,86 @@ class FitMasterApp(tk.Tk):
 
     def _resolve_session(self) -> SessionContext:
         if self.extension_hooks.resolve_session is None:
-            return build_guest_session(self.base_dir)
+            return self._select_workspace_session()
         return self.extension_hooks.resolve_session(self.base_dir)
+
+    def _select_workspace_session(self) -> SessionContext:
+        dialog = tk.Toplevel(self)
+        dialog.title("选择工作区")
+        dialog.transient(self)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+
+        result: dict[str, SessionContext | None] = {"session": None}
+        workspaces = get_named_workspaces(self.base_dir)
+        display_values = [label for label, _path in workspaces]
+        selected_var = tk.StringVar(value=display_values[0] if display_values else "")
+        name_var = tk.StringVar()
+
+        frame = ttk.Frame(dialog, padding=16)
+        frame.grid(row=0, column=0, sticky="nsew")
+        frame.columnconfigure(1, weight=1)
+
+        ttk.Label(frame, text="继续使用已有工作区").grid(row=0, column=0, columnspan=2, sticky="w")
+        existing_box = ttk.Combobox(
+            frame,
+            textvariable=selected_var,
+            values=display_values,
+            state="readonly" if display_values else "disabled",
+            width=42,
+        )
+        existing_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 12))
+
+        ttk.Label(frame, text="或输入新工作区名称").grid(row=2, column=0, columnspan=2, sticky="w")
+        name_entry = ttk.Entry(frame, textvariable=name_var, width=44)
+        name_entry.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 12))
+
+        def use_existing() -> None:
+            label = selected_var.get()
+            for workspace_label, workspace_path in workspaces:
+                if workspace_label == label:
+                    display_name = "Guest" if workspace_label.startswith("Guest") else workspace_label
+                    result["session"] = SessionContext(display_name=display_name, workspace=workspace_path)
+                    dialog.destroy()
+                    return
+            messagebox.showwarning(APP_TITLE, "当前没有可继续使用的工作区。", parent=dialog)
+
+        def create_new() -> None:
+            raw_name = name_var.get().strip()
+            if not raw_name:
+                messagebox.showwarning(APP_TITLE, "请输入新工作区名称。", parent=dialog)
+                return
+            result["session"] = build_named_session(self.base_dir, raw_name)
+            dialog.destroy()
+
+        def use_default() -> None:
+            result["session"] = build_guest_session(self.base_dir)
+            dialog.destroy()
+
+        button_row = ttk.Frame(frame)
+        button_row.grid(row=4, column=0, columnspan=2, sticky="ew")
+        button_row.columnconfigure(0, weight=1)
+        button_row.columnconfigure(1, weight=1)
+        button_row.columnconfigure(2, weight=1)
+
+        ttk.Button(button_row, text="继续所选工作区", command=use_existing).grid(
+            row=0, column=0, sticky="ew", padx=(0, 8)
+        )
+        ttk.Button(button_row, text="创建新工作区", command=create_new).grid(
+            row=0, column=1, sticky="ew", padx=(0, 8)
+        )
+        ttk.Button(button_row, text="使用访客工作区", command=use_default).grid(
+            row=0, column=2, sticky="ew"
+        )
+
+        dialog.protocol("WM_DELETE_WINDOW", use_default)
+        dialog.update_idletasks()
+        x = self.winfo_rootx() + max((self.winfo_width() - dialog.winfo_width()) // 2, 0)
+        y = self.winfo_rooty() + max((self.winfo_height() - dialog.winfo_height()) // 2, 0)
+        dialog.geometry(f"+{x}+{y}")
+        dialog.after(10, lambda: name_entry.focus_force() if not display_values else existing_box.focus_force())
+        self.wait_window(dialog)
+        return result["session"] or build_guest_session(self.base_dir)
 
     def _configure_window(self) -> None:
         self.title(APP_TITLE)
@@ -504,7 +613,13 @@ class FitMasterApp(tk.Tk):
 
         existing_records = count_workspace_records(str(workspace))
         if existing_records <= 0:
-            self.startup_workspace_note = "未检测到历史访客记录，本次将从空白工作区开始。"
+            self.startup_workspace_note = "未检测到历史记录，本次将从空白工作区开始。"
+            return
+
+        if workspace.name != LEGACY_GUEST_WORKSPACE_NAME:
+            self.startup_workspace_note = (
+                f"已进入工作区“{self.session.display_name}”，检测到 {existing_records} 份历史记录，可继续追加新结果。"
+            )
             return
 
         should_clear = messagebox.askyesno(
